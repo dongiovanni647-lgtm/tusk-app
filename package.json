@@ -1,0 +1,17 @@
+{
+  "name": "yarukoto-memo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "やることメモ - スマホ向けの小さなToDoメモ。端末保存＋合言葉で同期（Cloudflare Pages + KV）",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test tests/api.test.mjs",
+    "test:e2e": "node tests/e2e.cjs",
+    "token": "node scripts/make-token.mjs",
+    "icons": "node scripts/make-icons.cjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
