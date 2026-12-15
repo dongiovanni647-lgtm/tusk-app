@@ -1,0 +1,11 @@
+name = "family-ics-bridge"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+UPSTREAM_BASE = "https://family-calendar.shimada-fam-cal.workers.dev"
+
+# シークレット（wrangler secret put で登録。ここには書かない）
+#   UPSTREAM_KEY   … 家族カレンダーの ?key= の値
+#   PRIVATE_TOKEN  … iPhone・家族に渡すフィードのURL用の合言葉（20文字以上の英数字と - _）
+#   ALL_TOKEN      … Googleカレンダー用フィードのURL用の合言葉（上と別の値）
