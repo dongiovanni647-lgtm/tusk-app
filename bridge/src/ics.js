@@ -1,15 +1,34 @@
 // 家族カレンダーの予定 → iCalendar(ICS) に変換する。外部ライブラリなし。
-// 区分のルール: タイトルの先頭が【仕事】（[仕事] や ［仕事］ も可）なら「仕事」、それ以外は「プライベート」。
+// 区分のルール（タイトルの先頭のしるしで決める。しるしが無ければ「プライベート」）:
+//   し   → 仕事       ぷ → プライベート       りょ → 両方（仕事でもありプライベートでもある）
+//   【仕事】【プライベート】【両方】（[ ] や ［ ］ も可）も使える。
+// かなのしるしは、直後がひらがなだと普通の言葉とみなして無視する（例: 「しゅくだい」「りょうり」）。
+// しるしのあとに空白や「:」「・」などを置けば、ひらがなの言葉もそのまま続けられる（例: 「し しごと」）。
 
 export const TZ = 'Asia/Tokyo';
-const WORK_RE = /^\s*[【[［]\s*仕事\s*[】\]］]/;
+const BRACKET_RE = /^\s*[【[［]\s*(仕事|プライベート|両方)\s*[】\]］][\s　]*/;
+const KANA_RE = /^\s*(し|ぷ|りょ)(?![\u3041-\u309F])[\s　]*[:：\/／・、,，.．\-－]?[\s　]*/;
+const KANA_CAT = { し: '仕事', ぷ: 'プライベート', りょ: '両方' };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const FREQ = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
 const enc = new TextEncoder();
 
-export const isWork = (title) => WORK_RE.test(String(title || ''));
-export const categoryOf = (title) => (isWork(title) ? '仕事' : 'プライベート');
+// タイトル → { cat: '仕事'|'プライベート'|'両方', title: しるしを除いたタイトル }
+export function classify(raw) {
+  const t = String(raw == null ? '' : raw);
+  for (const [re, pick] of [[BRACKET_RE, (m) => m[1]], [KANA_RE, (m) => KANA_CAT[m[1]]]]) {
+    const m = re.exec(t);
+    if (m) {
+      const rest = t.slice(m[0].length).trim();
+      if (rest) return { cat: pick(m), title: rest }; // しるしだけのタイトルは、しるしとみなさない
+    }
+  }
+  return { cat: 'プライベート', title: t.trim() };
+}
+
+export const categoryOf = (title) => classify(title).cat;
+export const isWork = (title) => categoryOf(title) === '仕事';
 
 // テキスト値のエスケープ（RFC 5545）
 export const esc = (s) =>
@@ -85,7 +104,7 @@ export function toVevent(e, { names = {}, alarm = false, now = new Date() } = {}
   if (!e || typeof e.id !== 'string' || typeof e.title !== 'string' || !e.title.trim()) return null;
   if (!DATE_RE.test(e.date || '')) return null;
   const timed = TIME_RE.test(e.time || '');
-  const cat = categoryOf(e.title);
+  const { cat, title } = classify(e.title);
   const lines = ['BEGIN:VEVENT', `UID:${e.id}@family-ics-bridge`, `DTSTAMP:${stamp(now)}`];
 
   if (timed) {
@@ -106,7 +125,7 @@ export function toVevent(e, { names = {}, alarm = false, now = new Date() } = {}
     lines.push(rule);
   }
 
-  lines.push(`SUMMARY:${esc(e.title.trim())}`);
+  lines.push(`SUMMARY:${esc(title)}`);
   if (e.place) lines.push(`LOCATION:${esc(e.place)}`);
   const who = (Array.isArray(e.who) ? e.who : []).map((id) => names[id]).filter(Boolean).join('、');
   const desc = [`区分: ${cat}`, who && `対象: ${who}`, e.memo && String(e.memo)].filter(Boolean).join('\n');
@@ -115,13 +134,13 @@ export function toVevent(e, { names = {}, alarm = false, now = new Date() } = {}
 
   if (alarm) {
     // 時刻つきは30分前、終日は当日の朝9時
-    lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(e.title.trim())}`, `TRIGGER:${timed ? '-PT30M' : 'PT9H'}`, 'END:VALARM');
+    lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(title)}`, `TRIGGER:${timed ? '-PT30M' : 'PT9H'}`, 'END:VALARM');
   }
   lines.push('END:VEVENT');
   return lines;
 }
 
-// kind: 'private'（【仕事】を除く）| 'all'（すべて）
+// kind: 'private'（仕事だけの予定を除く。プライベートと両方は入る）| 'all'（すべて）
 export function buildCalendar(events, members, { kind = 'private', name, alarm = false, now = new Date() } = {}) {
   const names = Object.fromEntries((Array.isArray(members) ? members : []).map((m) => [m.id, m.name]));
   const list = (Array.isArray(events) ? events : [])

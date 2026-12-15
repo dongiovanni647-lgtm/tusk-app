@@ -179,3 +179,62 @@ test('Worker: GET/HEAD 以外は405、HEADは本文なし', async () => {
     assert.equal(await h.text(), '');
   });
 });
+
+/* ---------- かなのしるし（し／ぷ／りょ） ---------- */
+import { categoryOf, classify } from '../src/ics.js';
+
+test('しるし: し=仕事、ぷ=プライベート、りょ=両方。無印はプライベート', () => {
+  assert.deepEqual(classify('し会議'), { cat: '仕事', title: '会議' });
+  assert.deepEqual(classify('し 会議'), { cat: '仕事', title: '会議' });
+  assert.deepEqual(classify('し　会議'), { cat: '仕事', title: '会議' });
+  assert.deepEqual(classify('し:会議'), { cat: '仕事', title: '会議' });
+  assert.deepEqual(classify('し・ケア会議'), { cat: '仕事', title: 'ケア会議' });
+  assert.deepEqual(classify('ぷ歯医者'), { cat: 'プライベート', title: '歯医者' });
+  assert.deepEqual(classify('りょ 引っ越しの立ち会い'), { cat: '両方', title: '引っ越しの立ち会い' });
+  assert.deepEqual(classify('りょ参観日'), { cat: '両方', title: '参観日' });
+  assert.deepEqual(classify('七五三撮影'), { cat: 'プライベート', title: '七五三撮影' });
+  assert.deepEqual(classify('し ミーティング'), { cat: '仕事', title: 'ミーティング' });
+  assert.deepEqual(classify('しミーティング'), { cat: '仕事', title: 'ミーティング' });
+});
+
+test('しるし: ひらがなの言葉は誤判定しない（空白で区切れば付けられる）', () => {
+  assert.equal(categoryOf('しゅくだい'), 'プライベート');
+  assert.equal(categoryOf('しかくい箱'), 'プライベート');
+  assert.equal(categoryOf('りょうり教室'), 'プライベート');
+  assert.equal(categoryOf('ぷりん買う'), 'プライベート');
+  assert.equal(categoryOf('しょうがっこう'), 'プライベート');
+  assert.deepEqual(classify('し しごと終わり'), { cat: '仕事', title: 'しごと終わり' });
+  assert.deepEqual(classify('りょ りょうり教室'), { cat: '両方', title: 'りょうり教室' });
+});
+
+test('しるし: しるしだけ・途中・かっこ形式', () => {
+  assert.deepEqual(classify('し'), { cat: 'プライベート', title: 'し' });
+  assert.deepEqual(classify('し '), { cat: 'プライベート', title: 'し' });
+  assert.equal(categoryOf('会議し'), 'プライベート');
+  assert.equal(categoryOf('【仕事】会議'), '仕事');
+  assert.equal(categoryOf('[両方]参観'), '両方');
+  assert.equal(categoryOf('［プライベート］散歩'), 'プライベート');
+  assert.deepEqual(classify(undefined), { cat: 'プライベート', title: '' });
+});
+
+test('フィード: しるしは件名から外れ、両方はプライベートにも入る', () => {
+  const events = [
+    ev({ id: 'a', title: 'し ケア会議', time: '15:00' }),
+    ev({ id: 'b', title: 'ぷ 歯医者', time: '10:00' }),
+    ev({ id: 'c', title: 'りょ 参観日', time: '09:00' }),
+    ev({ id: 'd', title: '七五三' }),
+  ];
+  const priv = buildCalendar(events, members, { kind: 'private', now: NOW });
+  assert.doesNotMatch(priv, /ケア会議/);
+  assert.match(priv, /SUMMARY:歯医者/);
+  assert.match(priv, /SUMMARY:参観日/);
+  assert.match(priv, /SUMMARY:七五三/);
+  assert.doesNotMatch(priv, /SUMMARY:ぷ|SUMMARY:りょ/);
+  assert.match(priv, /区分: 両方/);
+  const all = buildCalendar(events, members, { kind: 'all', alarm: true, now: NOW });
+  assert.equal((all.match(/BEGIN:VEVENT/g) || []).length, 4);
+  assert.match(all, /SUMMARY:ケア会議/);
+  assert.match(all, /CATEGORIES:両方/);
+  assert.match(all, /CATEGORIES:仕事/);
+  assert.doesNotMatch(all, /SUMMARY:し/);
+});
