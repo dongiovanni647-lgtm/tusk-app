@@ -27,13 +27,16 @@
 - フィード2本:
   - `/private/<PRIVATE_TOKEN>.ics` … 仕事以外。リマインドなし。iPhoneで購読し、家族と共有。
   - `/all/<ALL_TOKEN>.ics` … 全件。リマインド付き。Googleカレンダーで購読し、AIの「ミューズ」にリマインドさせる。
-- Workerのシークレット（`wrangler secret put`）: `UPSTREAM_KEY`（原本の合言葉）、`PRIVATE_TOKEN`、`ALL_TOKEN`（別の値、各20文字以上、`[A-Za-z0-9_-]`）。
+- 追加の口（書き込み）: `POST /add/<ADD_TOKEN>`。AI（Duet）に予定を投げさせ、Workerが原本の `POST /api/events` に転送する。**追加だけ**で、更新・削除はできない。項目は `title` `date` `time` `endTime` `repeat` `until` `place` `memo` `who`（名前かid）。許可しない項目は400。同じ予定の再送は二重に登録しない。詳細は `bridge/README.md` の「予定の追加」。
+- Workerのシークレット（`wrangler secret put`）: `UPSTREAM_KEY`（原本の合言葉）、`PRIVATE_TOKEN`、`ALL_TOKEN`、`ADD_TOKEN`（**4つとも別の値**、各20文字以上、`[A-Za-z0-9_-]`）。`ADD_TOKEN` を他と同じ値にすると、追加の口は503で止まる。
+- **原本の合言葉（`UPSTREAM_KEY`）は、Duetなど外部のAIに渡さない。** AIに渡すのは `ADD_TOKEN` のURLだけ。
 
 ## 次にやること（優先順）
 1. **Cloudflareへデプロイ**（`bridge/`）。ユーザーはCloudflareの利用歴あり。PCなら `npx wrangler login` でブラウザ認証できる。
-   - `cd bridge && npx wrangler secret put UPSTREAM_KEY / PRIVATE_TOKEN / ALL_TOKEN && npx wrangler deploy`
+   - `cd bridge && npx wrangler secret put UPSTREAM_KEY / PRIVATE_TOKEN / ALL_TOKEN / ADD_TOKEN && npx wrangler deploy`
    - 合言葉の値は**チャットやファイルに貼らない**。`wrangler secret put` の対話入力で渡してもらう。
-   - `PRIVATE_TOKEN` と `ALL_TOKEN` は、ランダム生成（例: `node scripts/make-token.mjs`）。
+   - `PRIVATE_TOKEN`・`ALL_TOKEN`・`ADD_TOKEN` は、それぞれ別にランダム生成（例: `node scripts/make-token.mjs` を3回）。
+   - デプロイ後、**テスト用の予定を1件だけ `POST /add/<ADD_TOKEN>` で登録**し、①原本の画面に出るか、②LINEで通知が届くか（未確認）、③ICSフィードに出るかを確認する。確認できたら、テスト予定は利用者に断ってから消す（削除は原本の画面で）。
 2. フィードURLを、iPhone（照会カレンダー）とGoogleカレンダー（URLで追加）に登録する。手順は `bridge/README.md`。
 3. 原本の予定のタイトルに、`し`・`ぷ`・`りょ` のしるしを付ける整理を提案する（**書き込みは確認してから**）。
    - 現在の約35件には、しるしの付いた予定が無い。仕事らしい予定（当番、会議など）は、しるしが無いとプライベートとして家族向けフィードに出てしまう。
@@ -45,6 +48,7 @@
 - Googleカレンダーが購読フィード内のリマインド（VALARM）を取り込むか。取り込まれなければ、ミューズ側の通知設定で補う。
 - 実際のCloudflare環境、実機のiPhone Safariでの動作。
 - ミューズ（AI）がGoogleカレンダーを読んでリマインドする、という前提（ユーザーの説明による）。
+- 追加の口: 原本の `POST /api/events` が受け付ける項目・返す内容・`x-key` での書き込み認証・LINE通知が出るか（すべて未確認。書き込みは一度も試していない）。
 
 ## 守ること
 - **秘密情報**: 原本のURLの `key=` の値、Cloudflareのトークン、フィードの合言葉は、リポジトリ・コミット・定期実行の文面・出力に書かない（出すときはマスクする）。

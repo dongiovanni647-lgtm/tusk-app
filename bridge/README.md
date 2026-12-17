@@ -7,6 +7,7 @@
 |---|---|---|---|
 | プライベート | `/private/<PRIVATE_TOKEN>.ics` | 仕事（`し`）以外の予定。リマインド（VALARM）なし | iPhone のカレンダー購読、家族への共有 |
 | 全部 | `/all/<ALL_TOKEN>.ics` | 仕事＋プライベート。リマインド付き | Google カレンダーに購読 → ミューズがリマインド |
+| 追加（書き込み） | `POST /add/<ADD_TOKEN>` | 予定を1件**追加するだけ**。更新・削除はできない | AI（Duet など）から家族カレンダーへ予定を入れる |
 
 ## 区分のルール
 
@@ -33,6 +34,7 @@ cd bridge
 npx wrangler secret put UPSTREAM_KEY   # 家族カレンダーの合言葉（key=… の値）
 npx wrangler secret put PRIVATE_TOKEN  # 20文字以上。`[A-Za-z0-9_-]`
 npx wrangler secret put ALL_TOKEN      # PRIVATE_TOKEN とは別の値
+npx wrangler secret put ADD_TOKEN      # 予定の追加用。PRIVATE_TOKEN・ALL_TOKEN とは別の値（同じ値だと 503 で止まる）
 npx wrangler deploy
 ```
 
@@ -47,6 +49,39 @@ npx wrangler deploy
   `https://<worker>/private/<PRIVATE_TOKEN>.ics` を入れます。
 - **Google カレンダー**: 他のカレンダー → ＋ → URLで追加 に `https://<worker>/all/<ALL_TOKEN>.ics` を入れます。
   （パソコンのブラウザから行います。）
+
+## 予定の追加（POST /add/<ADD_TOKEN>）
+
+AI（Duet など）に予定を渡すと、Worker が家族カレンダー（原本）の `POST /api/events` へ転送して登録する口です。
+**原本の合言葉（`UPSTREAM_KEY`）は Worker の中にだけ置き、AI には渡しません。** AI に渡すのは `ADD_TOKEN` のURLだけです。
+
+```sh
+curl -X POST https://<worker>/add/<ADD_TOKEN> \
+  -H 'content-type: application/json' \
+  -d '{"title":"ぷ 七五三の撮影","date":"2026-12-25","time":"10:00","endTime":"11:00","place":"写真館","memo":"着物を持参","who":["パパ","ママ"]}'
+```
+
+| 項目 | 必須 | 内容 |
+|---|---|---|
+| `title` | ○ | 100文字まで。先頭に `し`・`ぷ`・`りょ` を付けると区分になる（上の「区分のルール」） |
+| `date` | ○ | `YYYY-MM-DD`。実在する日付（2000〜2100年） |
+| `time` / `endTime` | | `HH:MM`（24時間）。`endTime` は `time` と一緒に |
+| `repeat` / `until` | | `daily` `weekly` `monthly` `yearly`。`until` は `repeat` と一緒に、`date` より後の日付 |
+| `place` | | 100文字まで |
+| `memo` | | 500文字まで |
+| `who` | | メンバーの**名前かid**の配列。原本のメンバー一覧と突き合わせる。同じ名前が複数いる場合は id で指定 |
+
+- 上の項目**以外**（`id`、`createdBy` など）を付けると 400 で断ります。更新・削除の口はありません。
+- 同じ `title`・`date`・`time`・`endTime` の予定が既にあれば、登録せずに `{"ok":true,"duplicate":true}` を返します（再送しても二重になりません）。
+- 応答: 登録できれば 201 `{"ok":true,"duplicate":false,"event":{…}}`。入力の誤りは 400（`error` に理由）。合言葉違いは 404、`ADD_TOKEN` が未設定・短すぎる・他の合言葉と同じなら 503。原本が失敗したら 502（原本の本文は返しません）。
+- 本文は 4KB まで。
+- 注意: `ADD_TOKEN` はURLの一部なので、アクセスログに残る可能性があります。漏れたら `wrangler secret put ADD_TOKEN` で作り直してください（古いURLは使えなくなります）。
+
+### 確認できていないこと（追加の口）
+- **原本の `POST /api/events` が受け付ける項目と返す内容は、ソースを見られないため未確認です。** 原本の公開ページが送っている項目（`title` `date` `time` `endTime` `repeat` `until` `place` `memo` `who`）に合わせています。`id` と `createdBy` は原本側が付ける想定ですが、確認していません。
+- **登録したときに、原本が LINE でメンバーへ通知するかは未確認です。** 画面から登録したときと同じ通知が出るのかは、デプロイ後に1件登録して確かめてください。通知が出ない場合は、原本側の仕組みを見直す必要があります。
+- 原本の認証が、`GET /api/data` と同じ `x-key` ヘッダーで書き込みにも通るかは、書き込みを一度も試していないため未確認です。
+- 実際の Cloudflare 環境では動かしていません（テストは、原本の代わりの偽物を使っています）。
 
 ## 確認できていないこと（注意）
 

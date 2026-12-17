@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
-    "test": "node --test tests/api.test.mjs bridge/test/ics.test.mjs",
+    "test": "node --test tests/api.test.mjs bridge/test/ics.test.mjs bridge/test/add.test.mjs",
     "test:e2e": "node tests/e2e.cjs",
     "token": "node scripts/make-token.mjs",
     "icons": "node scripts/make-icons.cjs"
